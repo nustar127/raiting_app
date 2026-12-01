@@ -18,9 +18,11 @@ class RatingPeriodResource extends JsonResource
             'start_date' => $this->start_date?->toDateString(),
             'end_date' => $this->end_date?->toDateString(),
             'status' => $this->status,
+            'courses' => $this->courses ?? [],
             'faculty' => $this->whenLoaded('faculty', fn() => [
                 'id' => $this->faculty->id,
                 'short_name' => $this->faculty->short_name,
+                'name' => $this->faculty->name, // добавить для колонки
             ]),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

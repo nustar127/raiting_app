@@ -77,20 +77,69 @@ class RatingPeriodController extends Controller
 
         $query->orderByDesc('academic_year')->orderByDesc('semester');
 
-        $perPage = max(1, min((int) $request->query('per_page', 20), 100));
+        $perPage = max(1, min((int) $request->query('per_page', 20), 500));
 
         return RatingPeriodResource::collection($query->paginate($perPage));
     }
 
     public function store(StoreRatingPeriodRequest $request): JsonResponse
     {
-        Gate::authorize('create', RatingPeriod::class);
+        $validated = $request->validated();
 
-        $period = RatingPeriod::create($request->validated());
+        // Проверка пересечения — только если не force
+        if (!$request->boolean('force')) {
+            $overlap = $this->findOverlap(
+                (int) $validated['faculty_id'],
+                $validated['start_date'],
+                $validated['end_date'],
+                $validated['courses']
+            );
+
+            if ($overlap) {
+                return response()->json([
+                    'message' => "Период с такими датами и курсами уже существует: «{$overlap->name}». Всё равно создать?",
+                    'code' => 'period_overlap',
+                ], 409);
+            }
+        }
+
+        $period = RatingPeriod::create([
+            'faculty_id' => $validated['faculty_id'],
+            'name' => $validated['name'],
+            'academic_year' => $validated['academic_year'],
+            'semester' => $validated['semester'],
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+            'courses' => $validated['courses'],
+            'status' => RatingPeriod::STATUS_CLOSED,
+        ]);
 
         return (new RatingPeriodResource($period->fresh()->load('faculty')))
             ->response()
             ->setStatusCode(201);
+    }
+
+    private function findOverlap(int $facultyId, string $start, string $end, array $courses): ?RatingPeriod
+    {
+        $candidates = RatingPeriod::where('faculty_id', $facultyId)
+            ->where(function ($q) use ($start, $end) {
+                $q->whereBetween('start_date', [$start, $end])
+                    ->orWhereBetween('end_date', [$start, $end])
+                    ->orWhere(function ($q) use ($start, $end) {
+                        $q->where('start_date', '<=', $start)
+                            ->where('end_date', '>=', $end);
+                    });
+            })
+            ->get();
+
+        foreach ($candidates as $period) {
+            $periodCourses = $period->courses ?? [];
+            if (!empty(array_intersect($courses, $periodCourses))) {
+                return $period;
+            }
+        }
+
+        return null;
     }
 
     public function show(RatingPeriod $period): RatingPeriodResource
@@ -102,9 +151,15 @@ class RatingPeriodController extends Controller
         return new RatingPeriodResource($period);
     }
 
-    public function update(UpdateRatingPeriodRequest $request, RatingPeriod $period): RatingPeriodResource
+    public function update(UpdateRatingPeriodRequest $request, RatingPeriod $period): RatingPeriodResource|JsonResponse
     {
         Gate::authorize('update', $period);
+
+        if ($period->isOpen()) {
+            return response()->json([
+                'message' => 'Нельзя изменить открытый период.',
+            ], 409);
+        }
 
         $period->update($request->validated());
 

@@ -34,7 +34,7 @@ function setupAssignContext(string $periodStatus = 'open'): array
 {
     $f = Faculty::create(['name' => 'Ф', 'short_name' => 'Ф']);
     $d = Department::create(['faculty_id' => $f->id, 'name' => 'К', 'short_name' => 'ПИКС']);
-    $disc = Discipline::create(['department_id' => $d->id, 'name' => 'РППБА', 'code' => 'РППБА']);
+    $disc = Discipline::create(['department_id' => $d->id, 'name' => 'РППБА', 'code' => 'РППБА_' . uniqid(),]);
     $g = Group::create(['faculty_id' => $f->id, 'name' => '514371', 'enrollment_year' => 2023]);
     $curr = Curriculum::create(['discipline_id' => $disc->id, 'group_id' => $g->id, 'course_number' => 2, 'semester_number' => 3]);
     $m1 = Module::create(['curriculum_id' => $curr->id, 'name' => 'М1', 'order_number' => 1]);
