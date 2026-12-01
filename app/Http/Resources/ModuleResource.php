@@ -20,6 +20,15 @@ class ModuleResource extends JsonResource
                 'group_id' => $this->curriculum->group_id,
                 'course_number' => $this->curriculum->course_number,
                 'semester_number' => $this->curriculum->semester_number,
+                'discipline' => $this->curriculum->discipline ? [
+                    'id' => $this->curriculum->discipline->id,
+                    'name' => $this->curriculum->discipline->name,
+                    'code' => $this->curriculum->discipline->code,
+                ] : null,
+                'group' => $this->curriculum->group ? [
+                    'id' => $this->curriculum->group->id,
+                    'name' => $this->curriculum->group->name,
+                ] : null,
             ]),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

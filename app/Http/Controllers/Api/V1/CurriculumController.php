@@ -98,6 +98,12 @@ class CurriculumController extends Controller
             ], 409);
         }
 
+        if ($curriculum->teacherAssignments()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить запись учебного плана: к ней привязаны преподаватели.',
+            ], 409);
+        }
+
         $curriculum->delete();
 
         return response()->json(null, 204);

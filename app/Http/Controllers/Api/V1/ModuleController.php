@@ -18,7 +18,7 @@ class ModuleController extends Controller
     {
         Gate::authorize('viewAny', Module::class);
 
-        $query = Module::query()->with('curriculum');
+        $query = Module::query()->with(['curriculum.discipline', 'curriculum.group']);
 
         // Scoping для декана
         if ($facultyScope = $request->attributes->get('faculty_scope')) {
@@ -46,7 +46,7 @@ class ModuleController extends Controller
 
         $module = Module::create($request->validated());
 
-        return (new ModuleResource($module->load('curriculum')))
+        return (new ModuleResource($module->load(['curriculum.discipline', 'curriculum.group'])))
             ->response()
             ->setStatusCode(201);
     }
@@ -55,7 +55,7 @@ class ModuleController extends Controller
     {
         Gate::authorize('view', $module);
 
-        $module->load('curriculum');
+        $module->load(['curriculum.discipline', 'curriculum.group']);
 
         return new ModuleResource($module);
     }
@@ -66,14 +66,25 @@ class ModuleController extends Controller
 
         $module->update($request->validated());
 
-        return new ModuleResource($module->fresh()->load('curriculum'));
+        return new ModuleResource($module->fresh()->load(['curriculum.discipline', 'curriculum.group']));
     }
 
     public function destroy(Module $module): JsonResponse
     {
         Gate::authorize('delete', $module);
 
-        // TODO(5): проверить grades, когда появится модель Grade
+        if ($module->weightCoefficients()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить модуль: для него заданы весовые коэффициенты.',
+            ], 409);
+        }
+
+        if ($module->grades()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить модуль: по нему уже выставлены оценки.',
+            ], 409);
+        }
+
         $module->delete();
 
         return response()->json(null, 204);
