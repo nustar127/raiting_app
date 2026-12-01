@@ -88,6 +88,12 @@ class GroupController extends Controller
             ], 409);
         }
 
+        if ($group->curricula()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить группу: для неё созданы учебные планы.',
+            ], 409);
+        }
+
         $group->delete();
 
         return response()->json(null, 204);

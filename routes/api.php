@@ -124,5 +124,13 @@ Route::prefix('v1')->group(function () {
             Route::get('grades/template', [ImportController::class, 'gradesTemplate']);
             Route::post('grades', [ImportController::class, 'grades']);
         });
+
+        Route::prefix('users')->middleware('role:admin')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Api\V1\UserController::class, 'index']);
+            Route::post('/', [\App\Http\Controllers\Api\V1\UserController::class, 'store']);
+            Route::post('{user}/block', [\App\Http\Controllers\Api\V1\UserController::class, 'block']);
+            Route::post('{user}/unblock', [\App\Http\Controllers\Api\V1\UserController::class, 'unblock']);
+            Route::post('{user}/reset-password', [\App\Http\Controllers\Api\V1\UserController::class, 'resetPassword']);
+        });
     });
 });

@@ -85,6 +85,12 @@ class DepartmentController extends Controller
             ], 409);
         }
 
+        if ($department->disciplines()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить кафедру: за ней закреплены дисциплины.',
+            ], 409);
+        }
+
         $department->delete();
 
         return response()->json(null, 204);

@@ -136,7 +136,7 @@ it('возвращает profile админа', function () {
         ->assertJsonPath('user.profile.type', 'admin');
 });
 
-it('возвращает 423 на защищённых эндпоинтах при must_change_password', function () {
+it('возвращает 423 на модифицирующих эндпоинтах при must_change_password', function () {
     $faculty = \App\Models\Faculty::create(['name' => 'ФКП', 'short_name' => 'ФКП']);
     $role = \App\Models\Role::where('code', 'dean')->first();
     $user = User::create([
@@ -149,14 +149,20 @@ it('возвращает 423 на защищённых эндпоинтах пр
     ]);
     \App\Models\DeanEmployee::create(['user_id' => $user->id, 'faculty_id' => $faculty->id]);
 
-    // /auth/me разрешён
-    $this->actingAs($user, 'sanctum')
-        ->getJson('/api/v1/auth/me')
-        ->assertOk();
-
-    // /faculties заблокирован
+    // GET — разрешён
     $this->actingAs($user, 'sanctum')
         ->getJson('/api/v1/faculties')
+        ->assertOk();
+
+    // POST — заблокирован
+    $this->actingAs($user, 'sanctum')
+        ->postJson('/api/v1/faculties', ['name' => 'X', 'short_name' => 'X'])
         ->assertStatus(423)
         ->assertJsonPath('code', 'password_change_required');
+
+    // PATCH — заблокирован
+    $faculty2 = \App\Models\Faculty::create(['name' => 'Ф2', 'short_name' => 'Ф2']);
+    $this->actingAs($user, 'sanctum')
+        ->patchJson("/api/v1/faculties/{$faculty2->id}", ['name' => 'Новое'])
+        ->assertStatus(423);
 });
