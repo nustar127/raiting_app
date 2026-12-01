@@ -7,12 +7,23 @@ use App\Http\Requests\Auth\ChangePasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Services\Auth\AuthService;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class AuthController extends Controller
 {
     public function __construct(private readonly AuthService $authService) {}
+
+    private function loadAuthRelations(User $user): User
+    {
+        return $user->load([
+            'role',
+            'student.group.faculty',
+            'teacher.department',
+            'deanEmployee.faculty',
+        ]);
+    }
 
     public function login(LoginRequest $request): JsonResponse
     {
@@ -21,8 +32,9 @@ class AuthController extends Controller
             $request->validated('password')
         );
 
-        // Один активный токен на устройство.
         $token = $user->createToken('api')->plainTextToken;
+
+        $user = $this->loadAuthRelations($user);
 
         return response()->json([
             'token' => $token,
@@ -34,8 +46,10 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
+        $user = $this->loadAuthRelations($request->user());
+
         return response()->json([
-            'user' => new UserResource($request->user()->load('role')),
+            'user' => new UserResource($user),
         ]);
     }
 

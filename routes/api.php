@@ -28,19 +28,17 @@ Route::prefix('v1')->group(function () {
         'timestamp' => now()->toIso8601String(),
     ]));
 
-    Route::prefix('auth')->group(function () {
-        Route::post('/login', [AuthController::class, 'login'])
-            ->middleware('throttle:10,1'); // 10 попыток в минуту
+    Route::post('/auth/login', [AuthController::class, 'login'])
+        ->middleware('throttle:10,1');
 
-        Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
+
+        Route::prefix('auth')->group(function () {
             Route::get('/me', [AuthController::class, 'me']);
             Route::post('/logout', [AuthController::class, 'logout']);
-            Route::post('/change-password', [AuthController::class, 'changePassword'])
-                ->middleware('password.changed');
+            Route::post('/change-password', [AuthController::class, 'changePassword']);
         });
-    });
 
-    Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('faculties', FacultyController::class);
         Route::apiResource('departments', DepartmentController::class);
         Route::apiResource('groups', GroupController::class);
