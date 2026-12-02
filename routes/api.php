@@ -113,12 +113,9 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('reports')->group(function () {
-            Route::get('rating-list', [ReportController::class, 'ratingList'])
-                ->middleware('faculty.scope');
-            Route::get('student-card', [ReportController::class, 'studentCard'])
-                ->middleware('faculty.scope');
-            Route::get('period-summary', [ReportController::class, 'periodSummary'])
-                ->middleware('faculty.scope');
+            Route::get('rating-list', [ReportController::class, 'ratingList'])->middleware('faculty.scope');
+            Route::get('student-card', [ReportController::class, 'studentCard'])->middleware('faculty.scope');
+            Route::get('period-summary', [ReportController::class, 'periodSummary'])->middleware('faculty.scope');
             Route::get('{type}/export', [ReportController::class, 'export'])
                 ->middleware('faculty.scope')
                 ->whereIn('type', ['rating-list', 'student-card', 'period-summary']);

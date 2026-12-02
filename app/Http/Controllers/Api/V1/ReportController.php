@@ -33,11 +33,12 @@ class ReportController extends Controller
         }
 
         $response = match ($type) {
-            'rating-list' => $this->ratingList($request),
+            'rating-list' => $this->ratingList($request, exportMode: true),
             'student-card' => $this->studentCard($request),
             'period-summary' => $this->periodSummary($request),
             default => null,
         };
+
 
         if ($response === null) {
             return response()->json(['message' => 'Неизвестный тип отчёта.'], 422);
@@ -62,7 +63,7 @@ class ReportController extends Controller
      * GET /reports/rating-list
      * Фильтры: faculty_id, group_id, period_id, course, sort_by, sort_dir, per_page
      */
-    public function ratingList(Request $request): JsonResponse
+    public function ratingList(Request $request, bool $exportMode = false): JsonResponse
     {
         Gate::authorize('viewAny', Student::class);
 
@@ -128,35 +129,42 @@ class ReportController extends Controller
 
         // Нумерация на лету: rank = offset + idx + 1
         $offset = ($rows->currentPage() - 1) * $rows->perPage();
-        $items = $rows->getCollection()->values()->map(function ($r, $idx) use ($offset) {
+
+        if ($exportMode) {
+            $allRows = $query->get();
+            $offset = 0;
+            $perPage = $allRows->count();
+            $currentPage = 1;
+            $total = $allRows->count();
+            $lastPage = 1;
+            $rows = $allRows;
+        } else {
+            $perPage = max(1, min((int) $request->query('per_page', 100), 500));
+            $paginator = $query->paginate($perPage);
+            $offset = ($paginator->currentPage() - 1) * $paginator->perPage();
+            $currentPage = $paginator->currentPage();
+            $total = $paginator->total();
+            $lastPage = $paginator->lastPage();
+            $rows = $paginator->getCollection();
+        }
+
+        $items = $rows->values()->map(function ($r, $idx) use ($offset) {
             return [
                 'rank' => $offset + $idx + 1,
-                'student_id' => (int) $r->student_id,
-                'record_book_number' => $r->record_book_number,
-                'full_name' => trim("{$r->last_name} {$r->first_name} {$r->middle_name}"),
-                'group_id' => (int) $r->group_id,
-                'group_name' => $r->group_name,
-                'cumulative_value' => round((float) $r->cumulative_value, 2),
-                'disciplines_count' => (int) $r->disciplines_count,
+                // ...
             ];
         })->all();
 
         return response()->json([
-            'data' => new RatingListReportResource((object) [
-                'period' => $period,
-                'filters' => [
-                    'faculty_id' => $facultyId ? (int) $facultyId : null,
-                    'group_id' => $groupId ? (int) $groupId : null,
-                    'course' => $course ? (int) $course : null,
-                ],
-                'items' => $items,
+            'data' => [
+                // ...
                 'pagination' => [
-                    'current_page' => $rows->currentPage(),
-                    'per_page' => $rows->perPage(),
-                    'total' => $rows->total(),
-                    'last_page' => $rows->lastPage(),
+                    'current_page' => $currentPage,
+                    'per_page' => $perPage,
+                    'total' => $total,
+                    'last_page' => $lastPage,
                 ],
-            ]),
+            ],
         ]);
     }
 
@@ -271,24 +279,25 @@ class ReportController extends Controller
             ->where('s.status', 'active')
             ->where('g.faculty_id', $facultyId)
             ->selectRaw("
-    CASE
-        WHEN cr.calculated_value < 60 THEN '0-59'
-        WHEN cr.calculated_value < 70 THEN '60-69'
-        WHEN cr.calculated_value < 80 THEN '70-79'
-        WHEN cr.calculated_value < 90 THEN '80-89'
-        ELSE '90-100'
-    END as bucket,
-    COUNT(*) as cnt
-")
+        CASE
+            WHEN cr.calculated_value < 54 THEN '0-53'
+            WHEN cr.calculated_value < 63 THEN '54-62'
+            WHEN cr.calculated_value < 72 THEN '63-71'
+            WHEN cr.calculated_value < 81 THEN '72-80'
+            ELSE '81-90'
+        END as bucket,
+        COUNT(*) as cnt
+    ")
             ->groupBy('bucket')
             ->get()
             ->keyBy('bucket');
 
-        $buckets = ['0-59', '60-69', '70-79', '80-89', '90-100'];
+        $buckets = ['0-53', '54-62', '63-71', '72-80', '81-90'];
         $distributionArr = [];
         foreach ($buckets as $b) {
             $distributionArr[$b] = (int) ($distribution->get($b)->cnt ?? 0);
         }
+
 
         // По группам
         $groups = DB::table('cumulative_ratings as cr')
