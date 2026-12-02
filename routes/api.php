@@ -45,7 +45,7 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('disciplines', DisciplineController::class);
         Route::apiResource('work-types', WorkTypeController::class);
         Route::apiResource('students', StudentController::class)
-            ->middleware('faculty.scope');
+            ->middleware(['faculty.scope', 'teacher.scope']);
         Route::apiResource('teachers', TeacherController::class)
             ->middleware('faculty.scope');
         Route::apiResource('dean-employees', DeanEmployeeController::class)
@@ -54,10 +54,12 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('curricula', CurriculumController::class)
             ->middleware('faculty.scope');
         Route::apiResource('modules', ModuleController::class)
-            ->middleware('faculty.scope');
+            ->middleware(['faculty.scope', 'teacher.scope']);
         Route::apiResource('periods', RatingPeriodController::class)
             ->parameters(['periods' => 'period'])
             ->middleware('faculty.scope');
+
+        Route::get('periods/{period}/weights/summary', [RatingPeriodController::class, 'weightsSummary']);
 
         Route::post('periods/{period}/open', [RatingPeriodController::class, 'open'])
             ->name('periods.open');
@@ -66,7 +68,7 @@ Route::prefix('v1')->group(function () {
 
         Route::apiResource('weights', WeightCoefficientController::class)
             ->parameters(['weights' => 'weight'])
-            ->middleware('faculty.scope');
+            ->middleware(['faculty.scope', 'teacher.scope']);
 
         Route::post('periods/{period}/weights/approve', [RatingPeriodController::class, 'approveWeights'])
             ->name('periods.weights.approve');
@@ -95,6 +97,7 @@ Route::prefix('v1')->group(function () {
             Route::get('groups/{group}', [RatingController::class, 'group']);
             Route::get('faculties/{facultyId}', [RatingController::class, 'faculty']);
             Route::get('top', [RatingController::class, 'top']);
+            Route::get('curricula/{curriculum}', [RatingController::class, 'curriculum']);  // ← новый
         });
 
         Route::prefix('dashboard')->group(function () {

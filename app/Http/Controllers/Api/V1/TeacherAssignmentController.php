@@ -73,7 +73,13 @@ class TeacherAssignmentController extends Controller
     {
         Gate::authorize('view', $teacherAssignment);
 
-        $teacherAssignment->load(['teacher.user', 'curriculum', 'period']);
+        $teacherAssignment->load([
+            'teacher.user',
+            'curriculum.discipline.department',
+            'curriculum.group' => fn($q) => $q->withCount('students'),
+            'curriculum' => fn($q) => $q->withCount('modules'),
+            'period',
+        ]);
 
         return new TeacherAssignmentResource($teacherAssignment);
     }

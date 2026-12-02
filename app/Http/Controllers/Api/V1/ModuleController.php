@@ -25,6 +25,19 @@ class ModuleController extends Controller
             $query->whereHas('curriculum.group', fn($q) => $q->where('faculty_id', $facultyScope));
         }
 
+        if ($teacherScope = $request->attributes->get('teacher_scope')) {
+            $curriculumIds = \App\Models\TeacherAssignment::where('teacher_id', $teacherScope)
+                ->pluck('curriculum_id')
+                ->unique()
+                ->all();
+
+            if (empty($curriculumIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('curriculum_id', $curriculumIds);
+            }
+        }
+
         if ($curriculumId = $request->query('curriculum_id')) {
             $query->where('curriculum_id', $curriculumId);
         }

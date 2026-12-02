@@ -206,4 +206,31 @@ class RatingPeriodController extends Controller
 
         return new RatingPeriodResource($period->fresh()->load('faculty'));
     }
+
+    public function weightsSummary(Request $request, RatingPeriod $period): JsonResponse
+    {
+        // Только декан своего факультета или админ
+        $user = $request->user();
+        $allowed = $user->isAdmin()
+            || ($user->isDean() && $user->deanEmployee?->faculty_id === $period->faculty_id);
+
+        if (!$allowed) {
+            return response()->json(['message' => 'Недостаточно прав.'], 403);
+        }
+
+        $summary = app(\App\Services\Rating\WeightService::class)->getSummary($period);
+
+        return response()->json([
+            'data' => [
+                'period' => [
+                    'id' => $period->id,
+                    'name' => $period->name,
+                    'academic_year' => $period->academic_year,
+                    'semester' => $period->semester,
+                    'status' => $period->status,
+                ],
+                'curricula' => $summary,
+            ],
+        ]);
+    }
 }

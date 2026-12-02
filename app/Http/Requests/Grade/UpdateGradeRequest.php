@@ -31,6 +31,21 @@ class UpdateGradeRequest extends FormRequest
         return true;
     }
 
+    protected function failedAuthorization(): void
+    {
+        $grade = $this->route('grade');
+
+        if ($grade?->period?->isClosed()) {
+            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                response()->json([
+                    'message' => 'Нельзя изменить оценку в закрытом периоде.',
+                ], 403)
+            );
+        }
+
+        parent::failedAuthorization();
+    }
+
     public function rules(): array
     {
         return [

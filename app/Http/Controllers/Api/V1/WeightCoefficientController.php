@@ -25,6 +25,19 @@ class WeightCoefficientController extends Controller
             $query->whereHas('curriculum.group', fn($q) => $q->where('faculty_id', $facultyScope));
         }
 
+        if ($teacherScope = $request->attributes->get('teacher_scope')) {
+            $curriculumIds = \App\Models\TeacherAssignment::where('teacher_id', $teacherScope)
+                ->pluck('curriculum_id')
+                ->unique()
+                ->all();
+
+            if (empty($curriculumIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('curriculum_id', $curriculumIds);
+            }
+        }
+
         if ($periodId = $request->query('period_id')) {
             $query->where('period_id', $periodId);
         }
@@ -68,9 +81,21 @@ class WeightCoefficientController extends Controller
         return new WeightCoefficientResource($weight);
     }
 
-    public function update(UpdateWeightCoefficientRequest $request, WeightCoefficient $weight): WeightCoefficientResource
+    public function update(UpdateWeightCoefficientRequest $request, WeightCoefficient $weight): WeightCoefficientResource|JsonResponse
     {
         Gate::authorize('update', $weight);
+
+        if ($weight->isApproved()) {
+            return response()->json([
+                'message' => 'Утверждённые веса нельзя изменить.',
+            ], 409);
+        }
+
+        if ($weight->period?->isClosed()) {
+            return response()->json([
+                'message' => 'Нельзя изменить веса закрытого периода.',
+            ], 409);
+        }
 
         $weight->update($request->validated());
 
@@ -83,13 +108,13 @@ class WeightCoefficientController extends Controller
 
         if ($weight->isApproved()) {
             return response()->json([
-                'message' => 'Нельзя удалить утверждённый вес.',
+                'message' => 'Утверждённые веса нельзя изменить.',
             ], 409);
         }
 
         if ($weight->period?->isClosed()) {
             return response()->json([
-                'message' => 'Нельзя удалить вес закрытого периода.',
+                'message' => 'Нельзя изменить веса закрытого периода.',
             ], 409);
         }
 

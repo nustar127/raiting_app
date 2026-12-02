@@ -22,22 +22,8 @@ class UpdateWeightCoefficientRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'weight_value.gt' => 'Вес должен быть больше 0.',
-            'weight_value.max' => 'Вес не может превышать 1.',
+            'weight_value.gt' => 'Вес должен быть больше 0 и не больше 1.',
+            'weight_value.max' => 'Вес должен быть больше 0 и не больше 1.',
         ];
-    }
-
-    public function withValidator($validator): void
-    {
-        $validator->after(function ($v) {
-            $weight = $this->route('weight');
-            if ($weight?->isApproved()) {
-                $v->errors()->add('weight_value', 'Нельзя менять утверждённый вес.');
-            }
-
-            if ($weight?->period?->isClosed()) {
-                $v->errors()->add('weight_value', 'Нельзя менять веса закрытого периода.');
-            }
-        });
     }
 }
