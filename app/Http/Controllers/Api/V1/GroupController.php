@@ -22,6 +22,10 @@ class GroupController extends Controller
             ->with('faculty')
             ->withCount('students');
 
+        if ($facultyScope = $request->attributes->get('faculty_scope')) {
+            $query->where('faculty_id', $facultyScope);
+        }
+        
         if ($facultyId = $request->query('faculty_id')) {
             $query->where('faculty_id', $facultyId);
         }

@@ -59,6 +59,16 @@ class RatingPeriodController extends Controller
             $query->where('faculty_id', $facultyScope);
         }
 
+        $user = $request->user();
+
+        if ($user->isStudent()) {
+            if ($user->student?->group) {
+                $query->where('faculty_id', $user->student->group->faculty_id);
+            } else {
+                $query->whereRaw('1 = 0'); // студент без группы видит пустой список
+            }
+        }
+
         if ($facultyId = $request->query('faculty_id')) {
             $query->where('faculty_id', $facultyId);
         }

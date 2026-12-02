@@ -41,8 +41,8 @@ Route::prefix('v1')->group(function () {
 
         Route::apiResource('faculties', FacultyController::class);
         Route::apiResource('departments', DepartmentController::class);
-        Route::apiResource('groups', GroupController::class);
-        Route::apiResource('disciplines', DisciplineController::class);
+        Route::apiResource('groups', GroupController::class)->middleware('faculty.scope');
+        Route::apiResource('disciplines', DisciplineController::class)->middleware('faculty.scope');
         Route::apiResource('work-types', WorkTypeController::class);
         Route::apiResource('students', StudentController::class)
             ->middleware(['faculty.scope', 'teacher.scope']);
@@ -94,10 +94,13 @@ Route::prefix('v1')->group(function () {
 
         Route::prefix('ratings')->group(function () {
             Route::get('students/{student}', [RatingController::class, 'student']);
+            Route::get('students/{student}/comparison', [RatingController::class, 'comparison']);
+            Route::get('students/{student}/history', [RatingController::class, 'history']);  // ← новый
+            Route::get('students/{student}/disciplines/{curriculum}', [RatingController::class, 'studentDisciplineDetail']);
             Route::get('groups/{group}', [RatingController::class, 'group']);
             Route::get('faculties/{facultyId}', [RatingController::class, 'faculty']);
             Route::get('top', [RatingController::class, 'top']);
-            Route::get('curricula/{curriculum}', [RatingController::class, 'curriculum']);  // ← новый
+            Route::get('curricula/{curriculum}', [RatingController::class, 'curriculum']);
         });
 
         Route::prefix('dashboard')->group(function () {

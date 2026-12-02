@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\Discipline;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\FacultyDashboardResource;
 use App\Http\Resources\GroupDashboardResource;
@@ -15,6 +17,243 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
+    private function ratingSource(
+        int $facultyId,
+        int $periodId,
+        $course,
+        $groupId,
+        ?int $disciplineId,
+    ): QueryBuilder {
+        if ($disciplineId !== null) {
+            $q = DB::table('final_ratings as fr')
+                ->join('students as s', 's.id', '=', 'fr.student_id')
+                ->join('groups as g', 'g.id', '=', 's.group_id')
+                ->join('curricula as c', 'c.id', '=', 'fr.curriculum_id')
+                ->where('fr.period_id', $periodId)
+                ->where('g.faculty_id', $facultyId)
+                ->where('s.status', 'active')
+                ->where('c.discipline_id', $disciplineId);
+
+            if ($course) {
+                $q->where('g.enrollment_year', (int) date('Y') - (int) $course + 1);
+            }
+            if ($groupId) {
+                $q->where('s.group_id', $groupId);
+            }
+
+            return $q->selectRaw('
+            fr.student_id,
+            s.group_id,
+            fr.calculated_value,
+            CASE WHEN fr.is_admitted THEN 0 ELSE 1 END AS has_debt
+        ');
+        }
+
+        $q = DB::table('cumulative_ratings as cr')
+            ->join('students as s', 's.id', '=', 'cr.student_id')
+            ->join('groups as g', 'g.id', '=', 's.group_id')
+            ->where('cr.period_id', $periodId)
+            ->where('g.faculty_id', $facultyId)
+            ->where('s.status', 'active');
+
+        if ($course) {
+            $q->where('g.enrollment_year', (int) date('Y') - (int) $course + 1);
+        }
+        if ($groupId) {
+            $q->where('s.group_id', $groupId);
+        }
+
+        return $q->selectRaw('
+        cr.student_id,
+        s.group_id,
+        cr.calculated_value,
+        CASE WHEN EXISTS (
+            SELECT 1 FROM final_ratings fr
+            WHERE fr.student_id = cr.student_id
+              AND fr.period_id = cr.period_id
+              AND fr.is_admitted = false
+        ) THEN 1 ELSE 0 END AS has_debt
+    ');
+    }
+
+    private function buildExtendedStats(int $facultyId, int $periodId, $course, $groupId, ?int $disciplineId): array
+    {
+        $source = $this->ratingSource($facultyId, $periodId, $course, $groupId, $disciplineId);
+
+        $row = DB::query()->fromSub($source, 'src')->selectRaw('
+        COUNT(DISTINCT src.student_id) AS students_count,
+        COUNT(DISTINCT src.group_id) AS groups_count,
+        AVG(src.calculated_value) AS avg_rating,
+        MAX(src.calculated_value) AS max_rating,
+        MIN(src.calculated_value) AS min_rating
+    ')->first();
+
+        $studentsCount = (int) ($row->students_count ?? 0);
+        $groupsCount = (int) ($row->groups_count ?? 0);
+
+        $admittedRow = DB::query()->fromSub($source, 'src')
+            ->where('src.has_debt', 0)
+            ->selectRaw('COUNT(DISTINCT src.student_id) AS cnt')
+            ->first();
+        $admitted = (int) ($admittedRow->cnt ?? 0);
+
+        return [
+            'avg_rating' => $row->avg_rating !== null ? round((float) $row->avg_rating, 1) : null,
+            'students_count' => $studentsCount,
+            'admitted_count' => $admitted,
+            'not_admitted_count' => $studentsCount - $admitted,
+            'groups_count' => $groupsCount,
+            'max_rating' => $row->max_rating !== null ? round((float) $row->max_rating, 1) : null,
+            'min_rating' => $row->min_rating !== null ? round((float) $row->min_rating, 1) : null,
+        ];
+    }
+
+    private function buildDistribution(int $facultyId, int $periodId, $course, $groupId, ?int $disciplineId): array
+    {
+        $source = $this->ratingSource($facultyId, $periodId, $course, $groupId, $disciplineId);
+
+        $rows = DB::query()->fromSub($source, 'src')
+            ->selectRaw("
+            CASE
+                WHEN src.calculated_value < 54 THEN '0-53'
+                WHEN src.calculated_value < 63 THEN '54-62'
+                WHEN src.calculated_value < 72 THEN '63-71'
+                WHEN src.calculated_value < 81 THEN '72-80'
+                ELSE '81-90'
+            END AS bucket,
+            COUNT(*) AS cnt
+        ")
+            ->groupBy('bucket')
+            ->get()
+            ->keyBy('bucket');
+
+        $result = [];
+        foreach (['0-53', '54-62', '63-71', '72-80', '81-90'] as $b) {
+            $result[$b] = (int) ($rows->get($b)->cnt ?? 0);
+        }
+        return $result;
+    }
+
+    private function buildDynamics(int $facultyId, $course, $groupId, ?int $disciplineId): array
+    {
+        $periods = RatingPeriod::where('faculty_id', $facultyId)
+            ->orderBy('academic_year')
+            ->orderBy('semester')
+            ->get(['id', 'name']);
+
+        $result = [];
+        foreach ($periods as $p) {
+            $source = $this->ratingSource($facultyId, $p->id, $course, $groupId, $disciplineId);
+            $avg = DB::query()->fromSub($source, 'src')->avg('src.calculated_value');
+            $result[] = [
+                'period' => ['id' => $p->id, 'name' => $p->name],
+                'avg_rating' => $avg !== null ? round((float) $avg, 1) : null,
+            ];
+        }
+        return $result;
+    }
+
+    private function buildExtendedGroups(int $facultyId, int $periodId, $course, $groupId, ?int $disciplineId): array
+    {
+        $source = $this->ratingSource($facultyId, $periodId, $course, $groupId, $disciplineId);
+
+        $rows = DB::query()->fromSub($source, 'src')
+            ->selectRaw('
+            src.group_id,
+            COUNT(DISTINCT src.student_id) AS students_count,
+            AVG(src.calculated_value) AS avg_rating
+        ')
+            ->groupBy('src.group_id')
+            ->get();
+
+        $groupNames = \App\Models\Group::whereIn('id', $rows->pluck('group_id')->all())
+            ->pluck('name', 'id')
+            ->all();
+
+        $result = [];
+        foreach ($rows as $r) {
+            $result[] = [
+                'group_id' => (int) $r->group_id,
+                'group_name' => $groupNames[$r->group_id] ?? '',
+                'students_count' => (int) $r->students_count,
+                'avg_rating' => $r->avg_rating !== null ? round((float) $r->avg_rating, 1) : null,
+            ];
+        }
+
+        usort($result, fn($a, $b) => strcmp($a['group_name'], $b['group_name']));
+        return $result;
+    }
+
+    private function buildExtendedDisciplines(int $facultyId, int $periodId, $course, $groupId, ?int $disciplineId): array
+    {
+        if ($disciplineId !== null) {
+            $source = $this->ratingSource($facultyId, $periodId, $course, $groupId, $disciplineId);
+            $row = DB::query()->fromSub($source, 'src')
+                ->selectRaw('COUNT(DISTINCT src.student_id) AS students_count, AVG(src.calculated_value) AS avg_rating')
+                ->first();
+
+            $disc = Discipline::find($disciplineId);
+            if (!$disc) return [];
+
+            return [[
+                'discipline_id' => $disc->id,
+                'discipline_name' => $disc->name,
+                'avg_rating' => $row->avg_rating !== null ? round((float) $row->avg_rating, 1) : null,
+                'students_count' => (int) ($row->students_count ?? 0),
+            ]];
+        }
+
+        $q = DB::table('final_ratings as fr')
+            ->join('students as s', 's.id', '=', 'fr.student_id')
+            ->join('groups as g', 'g.id', '=', 's.group_id')
+            ->join('curricula as c', 'c.id', '=', 'fr.curriculum_id')
+            ->join('disciplines as d', 'd.id', '=', 'c.discipline_id')
+            ->where('fr.period_id', $periodId)
+            ->where('g.faculty_id', $facultyId)
+            ->where('s.status', 'active');
+
+        if ($course) {
+            $q->where('g.enrollment_year', (int) date('Y') - (int) $course + 1);
+        }
+        if ($groupId) {
+            $q->where('s.group_id', $groupId);
+        }
+
+        return $q->selectRaw('
+            d.id AS discipline_id, d.name AS discipline_name,
+            COUNT(DISTINCT fr.student_id) AS students_count,
+            AVG(fr.calculated_value) AS avg_rating
+        ')
+            ->groupBy('d.id', 'd.name')
+            ->orderBy('d.name')
+            ->get()
+            ->map(fn($r) => [
+                'discipline_id' => (int) $r->discipline_id,
+                'discipline_name' => $r->discipline_name,
+                'avg_rating' => $r->avg_rating !== null ? round((float) $r->avg_rating, 1) : null,
+                'students_count' => (int) $r->students_count,
+            ])->all();
+    }
+
+    private function buildDebts(int $facultyId, int $periodId, $course, $groupId, ?int $disciplineId): array
+    {
+        $source = $this->ratingSource($facultyId, $periodId, $course, $groupId, $disciplineId);
+
+        $row = DB::query()->fromSub($source, 'src')
+            ->selectRaw('
+            COUNT(DISTINCT src.student_id) AS total,
+            COUNT(DISTINCT CASE WHEN src.has_debt = 1 THEN src.student_id END) AS with_debt
+        ')
+            ->first();
+
+        $total = (int) ($row->total ?? 0);
+        $withDebt = (int) ($row->with_debt ?? 0);
+
+        return [
+            'without_debt' => $total - $withDebt,
+            'with_debt' => $withDebt,
+        ];
+    }
     /**
      * GET /dashboard/summary
      * Сводка: либо по факультету (декан), либо по вузу (админ).
@@ -50,7 +289,6 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        // Декан — только свой факультет
         $facultyScope = $request->attributes->get('faculty_scope');
         if ($facultyScope !== null && (int) $facultyScope !== $faculty->id) {
             return response()->json(['message' => 'Доступ к другому факультету запрещён.'], 403);
@@ -61,19 +299,38 @@ class DashboardController extends Controller
             return response()->json(['message' => 'Нет доступных периодов.'], 404);
         }
 
-        $stats = $this->buildFacultyStats($period, $faculty->id);
-        $groupsBreakdown = $this->buildGroupsBreakdown($period, $faculty->id);
+        $course = $request->query('course');
+        $groupId = $request->query('group_id');
+        $disciplineId = $request->query('discipline_id') ? (int) $request->query('discipline_id') : null;
+
+        $stats = $this->buildExtendedStats($faculty->id, $period->id, $course, $groupId, $disciplineId);
+        $groups = $this->buildExtendedGroups($faculty->id, $period->id, $course, $groupId, $disciplineId);
+        $distribution = $this->buildDistribution($faculty->id, $period->id, $course, $groupId, $disciplineId);
+        $dynamics = $this->buildDynamics($faculty->id, $course, $groupId, $disciplineId);
+        $disciplines = $this->buildExtendedDisciplines($faculty->id, $period->id, $course, $groupId, $disciplineId);
+        $debts = $this->buildDebts($faculty->id, $period->id, $course, $groupId, $disciplineId);
 
         return response()->json([
-            'data' => new FacultyDashboardResource((object) [
-                'faculty' => $faculty,
-                'period' => $period,
+            'data' => [
+                'faculty' => [
+                    'id' => $faculty->id,
+                    'name' => $faculty->name,
+                    'short_name' => $faculty->short_name,
+                ],
+                'period' => [
+                    'id' => $period->id,
+                    'name' => $period->name,
+                    'status' => $period->status,
+                ],
                 'stats' => $stats,
-                'groups' => $groupsBreakdown,
-            ]),
+                'groups' => $groups,
+                'distribution' => $distribution,
+                'dynamics' => $dynamics,
+                'disciplines' => $disciplines,
+                'debts' => $debts,
+            ],
         ]);
     }
-
     /**
      * GET /dashboard/group/{group}
      */
