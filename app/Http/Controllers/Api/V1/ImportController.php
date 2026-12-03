@@ -9,6 +9,7 @@ use App\Services\Import\UserImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\Audit\AuditLogger;
 
 class ImportController extends Controller
 {
@@ -16,6 +17,7 @@ class ImportController extends Controller
         private readonly UserImportService $userImportService,
         private readonly GradeImportService $gradeImportService,
         private readonly ImportTemplateService $templateService,
+        private readonly AuditLogger $auditLogger,
     ) {}
 
     /**
@@ -82,6 +84,11 @@ class ImportController extends Controller
                 dateAssigned: $request->input('date_assigned'),
             );
 
+            $this->auditLogger->log(
+                'import.grades',
+                description: "Импорт оценок: {$file->getClientOriginalName()} (saved: {$result->saved}, failed: {$result->failed})",
+            );
+
             return response()->json([
                 'saved' => $result->saved,
                 'failed' => $result->failed,
@@ -121,6 +128,11 @@ class ImportController extends Controller
             filePath: $path,
             originalName: $file->getClientOriginalName(),
             initiatorId: $request->user()->id,
+        );
+
+        $this->auditLogger->log(
+            'import.users',
+            description: "Импорт пользователей: {$file->getClientOriginalName()} (saved: {$result->saved}, failed: {$result->failed})",
         );
 
         return response()->json($result->toArray());

@@ -13,12 +13,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use App\Services\Rating\WeightService;
+use App\Services\Audit\AuditLogger;
 
 class RatingPeriodController extends Controller
 {
     public function __construct(
         private readonly PeriodService $periodService,
         private readonly WeightService $weightService,
+        private readonly AuditLogger $auditLogger,
     ) {}
 
     public function approveWeights(Request $request, RatingPeriod $period): JsonResponse
@@ -44,6 +46,12 @@ class RatingPeriodController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         }
+
+        $this->auditLogger->log(
+            'weight.approved',
+            entity: $period,
+            description: "Утверждены веса периода: {$period->name}",
+        );
 
         return response()->json(['message' => 'Веса утверждены.']);
     }
@@ -198,6 +206,12 @@ class RatingPeriodController extends Controller
             ], 422);
         }
 
+        $this->auditLogger->log(
+            'period.opened',
+            entity: $period,
+            description: "Открыт период: {$period->name}",
+        );
+
         return new RatingPeriodResource($period->fresh()->load('faculty'));
     }
 
@@ -213,6 +227,12 @@ class RatingPeriodController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         }
+
+        $this->auditLogger->log(
+            'period.closed',
+            entity: $period,
+            description: "Закрыт период: {$period->name}",
+        );
 
         return new RatingPeriodResource($period->fresh()->load('faculty'));
     }

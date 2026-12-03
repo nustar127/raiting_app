@@ -21,9 +21,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use App\Services\Export\ExporterFactory;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\Audit\AuditLogger;
 
 class ReportController extends Controller
 {
+
+    public function __construct(
+        private readonly AuditLogger $auditLogger
+    ) {}
 
     public function export(Request $request, string $type, ExporterFactory $factory): Response|JsonResponse
     {
@@ -55,6 +60,11 @@ class ReportController extends Controller
             $type,
             now()->format('Ymd_His'),
             $data['period']['id'] ?? 'x'
+        );
+
+        $this->auditLogger->log(
+            'export.report',
+            description: "Экспорт отчёта: {$type}, формат: {$format}",
         );
 
         return $factory->make($format)->export($data, str_replace('-', '_', $type), $filename);

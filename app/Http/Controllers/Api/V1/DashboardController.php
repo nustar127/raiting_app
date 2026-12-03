@@ -17,6 +17,173 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
+    public function overview(Request $request): JsonResponse
+    {
+        if (!$request->user()->isAdmin()) {
+            return response()->json(['message' => 'Доступ только для администратора.'], 403);
+        }
+
+        $academicYear = $request->query('academic_year');
+        $semester = $request->query('semester');
+
+        if (!$academicYear || !$semester) {
+            $openPeriod = RatingPeriod::where('status', 'open')
+                ->orderByDesc('academic_year')
+                ->orderByDesc('semester')
+                ->first();
+
+            if (!$openPeriod) {
+                return response()->json([
+                    'message' => 'Нет открытого периода. Укажите academic_year и semester.',
+                ], 404);
+            }
+
+            $academicYear = $openPeriod->academic_year;
+            $semester = (int) $openPeriod->semester;
+        } else {
+            $academicYear = (int) $academicYear;
+            $semester = (int) $semester;
+
+            if (!in_array($semester, [1, 2], true)) {
+                return response()->json(['message' => 'Семестр должен быть 1 или 2.'], 422);
+            }
+        }
+
+        // Все факультеты вуза
+        $faculties = Faculty::orderBy('name')->get();
+
+        // Периоды факультетов за этот семестр
+        $periodsByFaculty = RatingPeriod::where('academic_year', $academicYear)
+            ->where('semester', $semester)
+            ->get()
+            ->keyBy('faculty_id');
+
+        $periodIds = $periodsByFaculty->pluck('id')->all();
+
+        // Группы по факультетам (одним запросом)
+        $groupsByFaculty = DB::table('groups')
+            ->selectRaw('faculty_id, COUNT(*) as cnt')
+            ->groupBy('faculty_id')
+            ->pluck('cnt', 'faculty_id')
+            ->all();
+
+        // Статистика по period_id
+        $statsByPeriod = [];
+
+        if (!empty($periodIds)) {
+            // students_count + avg_rating по каждому period
+            $rows = DB::table('cumulative_ratings as cr')
+                ->join('students as s', 's.id', '=', 'cr.student_id')
+                ->whereIn('cr.period_id', $periodIds)
+                ->where('s.status', 'active')
+                ->selectRaw('
+                cr.period_id,
+                COUNT(DISTINCT cr.student_id) as students_count,
+                AVG(cr.calculated_value) as avg_rating
+            ')
+                ->groupBy('cr.period_id')
+                ->get();
+
+            foreach ($rows as $r) {
+                $statsByPeriod[$r->period_id] = [
+                    'students_count' => (int) $r->students_count,
+                    'avg_rating' => $r->avg_rating !== null ? round((float) $r->avg_rating, 1) : null,
+                    'not_admitted_count' => 0,
+                ];
+            }
+
+            // not_admitted: студенты с is_admitted = false хотя бы по одной дисциплине
+            $notAdmittedRows = DB::table('final_ratings as fr')
+                ->whereIn('fr.period_id', $periodIds)
+                ->where('fr.is_admitted', false)
+                ->selectRaw('fr.period_id, COUNT(DISTINCT fr.student_id) as cnt')
+                ->groupBy('fr.period_id')
+                ->get();
+
+            foreach ($notAdmittedRows as $r) {
+                if (isset($statsByPeriod[$r->period_id])) {
+                    $statsByPeriod[$r->period_id]['not_admitted_count'] = (int) $r->cnt;
+                }
+            }
+        }
+
+        // Глобальный avg — по всем студентам всех периодов (не среднее средних)
+        $globalAvg = null;
+        if (!empty($periodIds)) {
+            $row = DB::table('cumulative_ratings as cr')
+                ->join('students as s', 's.id', '=', 'cr.student_id')
+                ->whereIn('cr.period_id', $periodIds)
+                ->where('s.status', 'active')
+                ->selectRaw('AVG(cr.calculated_value) as avg_rating')
+                ->first();
+
+            $globalAvg = $row && $row->avg_rating !== null ? round((float) $row->avg_rating, 1) : null;
+        }
+
+        // Сборка
+        $facultiesData = [];
+        $totals = [
+            'faculties_count' => $faculties->count(),
+            'groups_count' => 0,
+            'students_count' => 0,
+            'avg_rating' => $globalAvg,
+            'admitted_count' => 0,
+            'not_admitted_count' => 0,
+        ];
+
+        foreach ($faculties as $faculty) {
+            $period = $periodsByFaculty->get($faculty->id);
+            $groupCount = (int) ($groupsByFaculty[$faculty->id] ?? 0);
+            $totals['groups_count'] += $groupCount;
+
+            if ($period) {
+                $stats = $statsByPeriod[$period->id] ?? null;
+                $studentsCount = $stats['students_count'] ?? 0;
+                $avgRating = $stats['avg_rating'] ?? null;
+                $notAdmitted = $stats['not_admitted_count'] ?? 0;
+                $admitted = max(0, $studentsCount - $notAdmitted);
+
+                $totals['students_count'] += $studentsCount;
+                $totals['admitted_count'] += $admitted;
+                $totals['not_admitted_count'] += $notAdmitted;
+
+                $facultiesData[] = [
+                    'faculty_id' => $faculty->id,
+                    'name' => $faculty->name,
+                    'short_name' => $faculty->short_name,
+                    'period' => ['id' => $period->id, 'status' => $period->status],
+                    'groups_count' => $groupCount,
+                    'students_count' => $studentsCount,
+                    'avg_rating' => $avgRating,
+                    'admitted_count' => $admitted,
+                    'not_admitted_count' => $notAdmitted,
+                ];
+            } else {
+                $facultiesData[] = [
+                    'faculty_id' => $faculty->id,
+                    'name' => $faculty->name,
+                    'short_name' => $faculty->short_name,
+                    'period' => null,
+                    'groups_count' => $groupCount,
+                    'students_count' => 0,
+                    'avg_rating' => null,
+                    'admitted_count' => 0,
+                    'not_admitted_count' => 0,
+                ];
+            }
+        }
+
+        return response()->json([
+            'data' => [
+                'academic_year' => $academicYear,
+                'semester' => $semester,
+                'totals' => $totals,
+                'faculties' => $facultiesData,
+            ],
+        ]);
+    }
+
+
     private function ratingSource(
         int $facultyId,
         int $periodId,

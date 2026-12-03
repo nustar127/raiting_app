@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\V1\RatingController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\ImportController;
+use App\Http\Controllers\Api\V1\AuditLogController;
 
 Route::prefix('v1')->group(function () {
     Route::get('/health', fn() => response()->json([
@@ -104,12 +105,10 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('dashboard')->group(function () {
-            Route::get('summary', [DashboardController::class, 'summary'])
-                ->middleware('faculty.scope');
-            Route::get('faculty/{faculty}', [DashboardController::class, 'faculty'])
-                ->middleware('faculty.scope');
-            Route::get('group/{group}', [DashboardController::class, 'group'])
-                ->middleware('faculty.scope');
+            Route::get('summary', [DashboardController::class, 'summary'])->middleware('faculty.scope');
+            Route::get('faculty/{faculty}', [DashboardController::class, 'faculty'])->middleware('faculty.scope');
+            Route::get('group/{group}', [DashboardController::class, 'group'])->middleware('faculty.scope');
+            Route::get('overview', [DashboardController::class, 'overview']);  // ← новый, только admin
         });
 
         Route::prefix('reports')->group(function () {
@@ -134,6 +133,12 @@ Route::prefix('v1')->group(function () {
             Route::post('{user}/block', [\App\Http\Controllers\Api\V1\UserController::class, 'block']);
             Route::post('{user}/unblock', [\App\Http\Controllers\Api\V1\UserController::class, 'unblock']);
             Route::post('{user}/reset-password', [\App\Http\Controllers\Api\V1\UserController::class, 'resetPassword']);
+        });
+
+
+        Route::prefix('audit-logs')->middleware('role:admin')->group(function () {
+            Route::get('/', [AuditLogController::class, 'index']);
+            Route::get('actions', [AuditLogController::class, 'actions']);
         });
     });
 });

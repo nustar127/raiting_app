@@ -20,10 +20,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use App\Jobs\RecalculateRatingsJob;
+use App\Services\Audit\AuditLogger;
 
 class GradeController extends Controller
 {
-    public function __construct(private readonly GradeAccessValidator $accessValidator) {}
+    public function __construct(private readonly GradeAccessValidator $accessValidator, private readonly AuditLogger $auditLogger) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -192,6 +193,12 @@ class GradeController extends Controller
                 }
             }
         }
+
+        $this->auditLogger->log(
+            'grade.bulk_imported',
+            entity: $module,
+            description: "Массовый ввод оценок: модуль #{$module->id}, сохранено: {$saved}, ошибок: " . count($errors),
+        );
 
         return response()->json([
             'saved' => $saved,

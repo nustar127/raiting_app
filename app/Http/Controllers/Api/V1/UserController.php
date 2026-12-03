@@ -13,9 +13,11 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use App\Services\Audit\AuditLogger;
 
 class UserController extends Controller
 {
+    public function __construct(private readonly AuditLogger $auditLogger) {}
     /**
      * GET /users
      * Единый список учётных записей. Только admin.
@@ -99,6 +101,12 @@ class UserController extends Controller
 
         $user->load('role');
 
+        $this->auditLogger->log(
+            'user.created',
+            entity: $user,
+            description: "Создан администратор: {$user->login}",
+        );
+
         return response()->json([
             'data' => new UserListItemResource($user),
             'credentials' => [
@@ -131,6 +139,12 @@ class UserController extends Controller
             $user->tokens()->delete();
         });
 
+        $this->auditLogger->log(
+            'user.blocked',
+            entity: $user,
+            description: "Заблокирован: {$user->login}",
+        );
+
         return response()->json([
             'data' => new UserListItemResource($this->reloadUser($user)),
         ]);
@@ -148,6 +162,12 @@ class UserController extends Controller
         }
 
         $user->update(['is_blocked' => false]);
+
+        $this->auditLogger->log(
+            'user.unblocked',
+            entity: $user,
+            description: "Разблокирован: {$user->login}",
+        );
 
         return response()->json([
             'data' => new UserListItemResource($this->reloadUser($user)),
@@ -175,6 +195,12 @@ class UserController extends Controller
             // Отзываем все токены — пользователь должен перелогиниться
             $user->tokens()->delete();
         });
+
+        $this->auditLogger->log(
+            'user.password_reset',
+            entity: $user,
+            description: "Сброшен пароль: {$user->login}",
+        );
 
         return response()->json([
             'message' => 'Пароль сброшен.',
