@@ -408,3 +408,23 @@ it('bulk dispatch-ит джоб на группу, если затронуто >
             && $job->periodId === $period->id;
     });
 });
+
+it('422 если курс группы не входит в courses периода', function () {
+    [$faculty, $teacherUser, $teacher, $period, $curr, $m1, $m2, $studentUser, $student, $workType] = setupFullContext();
+
+    // Группа — 3 курс, период — только 1-2 курс
+    $period->update(['courses' => [1, 2]]);
+
+    $this->actingAs($teacherUser, 'sanctum')
+        ->postJson('/api/v1/grades', [
+            'student_id' => $student->id,
+            'module_id' => $m1->id,
+            'work_type_id' => $workType->id,
+            'period_id' => $period->id,
+            'value' => 8,
+            'date_assigned' => '2025-10-01',
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['period_id'])
+        ->assertJsonPath('errors.period_id.0', 'Период не активен для курса этой группы.');
+});

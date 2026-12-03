@@ -27,7 +27,7 @@ class AuthService
 
         if ($user->is_blocked) {
             throw ValidationException::withMessages([
-                'login' => ['Учётная запись заблокирована.'],
+                'login' => ['Учётная запись заблокирована. Обратитесь к администратору.'],
             ]);
         }
 

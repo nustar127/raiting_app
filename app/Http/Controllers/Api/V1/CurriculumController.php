@@ -7,6 +7,7 @@ use App\Http\Requests\Curriculum\StoreCurriculumRequest;
 use App\Http\Requests\Curriculum\UpdateCurriculumRequest;
 use App\Http\Resources\CurriculumResource;
 use App\Models\Curriculum;
+use App\Models\RatingPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -44,6 +45,13 @@ class CurriculumController extends Controller
 
         if ($semester = $request->query('semester_number')) {
             $query->where('semester_number', $semester);
+        }
+
+        if ($periodId = $request->query('period_id')) {
+            $period = RatingPeriod::find($periodId);
+            if ($period && !empty($period->courses)) {
+                $query->whereIn('course_number', $period->courses);
+            }
         }
 
         $sortBy = $request->query('sort_by', 'course_number');
@@ -95,6 +103,12 @@ class CurriculumController extends Controller
         if ($curriculum->modules()->exists()) {
             return response()->json([
                 'message' => 'Невозможно удалить запись учебного плана: по ней уже созданы модули.',
+            ], 409);
+        }
+
+        if ($curriculum->teacherAssignments()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить запись учебного плана: к ней привязаны преподаватели.',
             ], 409);
         }
 

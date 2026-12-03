@@ -19,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'faculty.scope' => \App\Http\Middleware\EnsureFacultyScope::class,
             'teacher.scope' => \App\Http\Middleware\EnsureTeacherScope::class,
         ]);
+        $middleware->trustProxies(at: '*');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

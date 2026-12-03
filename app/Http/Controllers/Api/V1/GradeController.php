@@ -20,17 +20,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use App\Jobs\RecalculateRatingsJob;
+use App\Services\Audit\AuditLogger;
 
 class GradeController extends Controller
 {
-    public function __construct(private readonly GradeAccessValidator $accessValidator) {}
+    public function __construct(private readonly GradeAccessValidator $accessValidator, private readonly AuditLogger $auditLogger) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Grade::class);
 
         $query = Grade::query()
-            ->with(['student.user', 'module', 'workType', 'teacher.user']);
+            ->with(['student.user', 'module', 'workType', 'teacher.user'])
+            ->withCount('comments');
 
         // Scoping
         if ($facultyScope = $request->attributes->get('faculty_scope')) {
@@ -40,6 +42,7 @@ class GradeController extends Controller
             $query->where('teacher_id', $teacherScope);
         }
 
+        // Фильтры
         if ($studentId = $request->query('student_id')) {
             $query->where('student_id', $studentId);
         }
@@ -52,10 +55,16 @@ class GradeController extends Controller
         if ($periodId = $request->query('period_id')) {
             $query->where('period_id', $periodId);
         }
+        if ($curriculumId = $request->query('curriculum_id')) {
+            $query->whereHas('module', fn($q) => $q->where('curriculum_id', $curriculumId));
+        }
+        if ($groupId = $request->query('group_id')) {
+            $query->whereHas('student', fn($q) => $q->where('group_id', $groupId));
+        }
 
         $query->orderByDesc('date_assigned')->orderByDesc('id');
 
-        $perPage = max(1, min((int) $request->query('per_page', 50), 200));
+        $perPage = max(1, min((int) $request->query('per_page', 50), 500));
 
         return GradeResource::collection($query->paginate($perPage));
     }
@@ -184,6 +193,12 @@ class GradeController extends Controller
                 }
             }
         }
+
+        $this->auditLogger->log(
+            'grade.bulk_imported',
+            entity: $module,
+            description: "Массовый ввод оценок: модуль #{$module->id}, сохранено: {$saved}, ошибок: " . count($errors),
+        );
 
         return response()->json([
             'saved' => $saved,

@@ -22,6 +22,10 @@ class GroupController extends Controller
             ->with('faculty')
             ->withCount('students');
 
+        if ($facultyScope = $request->attributes->get('faculty_scope')) {
+            $query->where('faculty_id', $facultyScope);
+        }
+        
         if ($facultyId = $request->query('faculty_id')) {
             $query->where('faculty_id', $facultyId);
         }
@@ -85,6 +89,12 @@ class GroupController extends Controller
         if ($group->students()->exists()) {
             return response()->json([
                 'message' => 'Невозможно удалить группу: в ней есть студенты.',
+            ], 409);
+        }
+
+        if ($group->curricula()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить группу: для неё созданы учебные планы.',
             ], 409);
         }
 

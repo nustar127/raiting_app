@@ -35,6 +35,20 @@ class StudentController extends Controller
             $query->whereHas('group', fn($q) => $q->where('faculty_id', $facultyScope));
         }
 
+        if ($teacherScope = $request->attributes->get('teacher_scope')) {
+            $groupIds = \App\Models\TeacherAssignment::where('teacher_id', $teacherScope)
+                ->join('curricula', 'curricula.id', '=', 'teacher_assignments.curriculum_id')
+                ->distinct()
+                ->pluck('curricula.group_id')
+                ->all();
+
+            if (empty($groupIds)) {
+                $query->whereRaw('1 = 0'); // нет привязок → пустой список
+            } else {
+                $query->whereIn('students.group_id', $groupIds);
+            }
+        }
+
         if ($groupId = $request->query('group_id')) {
             $query->where('group_id', $groupId);
         }

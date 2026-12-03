@@ -25,17 +25,6 @@ class StoreModuleRequest extends FormRequest
                 'max:10',
                 Rule::unique('modules', 'order_number')
                     ->where('curriculum_id', $this->input('curriculum_id')),
-                function ($attribute, $value, $fail) {
-                    // BR-02: не больше 4 модулей на дисциплину
-                    $curriculumId = $this->input('curriculum_id');
-                    if (!$curriculumId) {
-                        return;
-                    }
-                    $count = Module::where('curriculum_id', $curriculumId)->count();
-                    if ($count >= 4) {
-                        $fail('На одну дисциплину допускается не более 4 модулей (BR-02).');
-                    }
-                },
             ],
         ];
     }
@@ -51,5 +40,24 @@ class StoreModuleRequest extends FormRequest
             'order_number.min' => 'Порядковый номер должен быть от 1 до 10.',
             'order_number.max' => 'Порядковый номер должен быть от 1 до 10.',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($v) {
+            if ($v->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $curriculumId = $this->input('curriculum_id');
+            if (!$curriculumId) {
+                return;
+            }
+
+            $count = Module::where('curriculum_id', $curriculumId)->count();
+            if ($count >= 4) {
+                $v->errors()->add('curriculum_id', 'В учебном плане не может быть больше 4 модулей.');
+            }
+        });
     }
 }

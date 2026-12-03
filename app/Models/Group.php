@@ -24,6 +24,11 @@ class Group extends Model
         return $this->hasMany(Student::class);
     }
 
+    public function curricula(): HasMany
+    {
+        return $this->hasMany(Curriculum::class);
+    }
+
     /**
      * Текущий курс группы: год_сейчас − год_поступления + 1.
      * Если группа ещё не набрана (год > текущего) — 0.

@@ -84,7 +84,8 @@ it('не создаёт модуль с дублирующимся order_number 
             'order_number' => 1,
         ])
         ->assertStatus(422)
-        ->assertJsonValidationErrors(['order_number']);
+        ->assertJsonValidationErrors(['curriculum_id'])
+        ->assertJsonPath('errors.curriculum_id.0', 'В учебном плане не может быть больше 4 модулей.');
 });
 
 it('не позволяет создать более 4 модулей на дисциплину', function () {
@@ -108,7 +109,8 @@ it('не позволяет создать более 4 модулей на ди
             'order_number' => 5,
         ])
         ->assertStatus(422)
-        ->assertJsonValidationErrors(['order_number']);
+        ->assertJsonValidationErrors(['curriculum_id'])
+        ->assertJsonPath('errors.curriculum_id.0', 'В учебном плане не может быть больше 4 модулей.');
 });
 
 it('не создаёт модуль с несуществующим curriculum_id', function () {

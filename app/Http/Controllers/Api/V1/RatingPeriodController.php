@@ -13,12 +13,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use App\Services\Rating\WeightService;
+use App\Services\Audit\AuditLogger;
 
 class RatingPeriodController extends Controller
 {
     public function __construct(
         private readonly PeriodService $periodService,
         private readonly WeightService $weightService,
+        private readonly AuditLogger $auditLogger,
     ) {}
 
     public function approveWeights(Request $request, RatingPeriod $period): JsonResponse
@@ -45,6 +47,12 @@ class RatingPeriodController extends Controller
             ], 422);
         }
 
+        $this->auditLogger->log(
+            'weight.approved',
+            entity: $period,
+            description: "Утверждены веса периода: {$period->name}",
+        );
+
         return response()->json(['message' => 'Веса утверждены.']);
     }
 
@@ -57,6 +65,16 @@ class RatingPeriodController extends Controller
         // Scoping для декана
         if ($facultyScope = $request->attributes->get('faculty_scope')) {
             $query->where('faculty_id', $facultyScope);
+        }
+
+        $user = $request->user();
+
+        if ($user->isStudent()) {
+            if ($user->student?->group) {
+                $query->where('faculty_id', $user->student->group->faculty_id);
+            } else {
+                $query->whereRaw('1 = 0'); // студент без группы видит пустой список
+            }
         }
 
         if ($facultyId = $request->query('faculty_id')) {
@@ -77,20 +95,69 @@ class RatingPeriodController extends Controller
 
         $query->orderByDesc('academic_year')->orderByDesc('semester');
 
-        $perPage = max(1, min((int) $request->query('per_page', 20), 100));
+        $perPage = max(1, min((int) $request->query('per_page', 20), 500));
 
         return RatingPeriodResource::collection($query->paginate($perPage));
     }
 
     public function store(StoreRatingPeriodRequest $request): JsonResponse
     {
-        Gate::authorize('create', RatingPeriod::class);
+        $validated = $request->validated();
 
-        $period = RatingPeriod::create($request->validated());
+        // Проверка пересечения — только если не force
+        if (!$request->boolean('force')) {
+            $overlap = $this->findOverlap(
+                (int) $validated['faculty_id'],
+                $validated['start_date'],
+                $validated['end_date'],
+                $validated['courses']
+            );
+
+            if ($overlap) {
+                return response()->json([
+                    'message' => "Период с такими датами и курсами уже существует: «{$overlap->name}». Всё равно создать?",
+                    'code' => 'period_overlap',
+                ], 409);
+            }
+        }
+
+        $period = RatingPeriod::create([
+            'faculty_id' => $validated['faculty_id'],
+            'name' => $validated['name'],
+            'academic_year' => $validated['academic_year'],
+            'semester' => $validated['semester'],
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+            'courses' => $validated['courses'],
+            'status' => RatingPeriod::STATUS_CLOSED,
+        ]);
 
         return (new RatingPeriodResource($period->fresh()->load('faculty')))
             ->response()
             ->setStatusCode(201);
+    }
+
+    private function findOverlap(int $facultyId, string $start, string $end, array $courses): ?RatingPeriod
+    {
+        $candidates = RatingPeriod::where('faculty_id', $facultyId)
+            ->where(function ($q) use ($start, $end) {
+                $q->whereBetween('start_date', [$start, $end])
+                    ->orWhereBetween('end_date', [$start, $end])
+                    ->orWhere(function ($q) use ($start, $end) {
+                        $q->where('start_date', '<=', $start)
+                            ->where('end_date', '>=', $end);
+                    });
+            })
+            ->get();
+
+        foreach ($candidates as $period) {
+            $periodCourses = $period->courses ?? [];
+            if (!empty(array_intersect($courses, $periodCourses))) {
+                return $period;
+            }
+        }
+
+        return null;
     }
 
     public function show(RatingPeriod $period): RatingPeriodResource
@@ -102,9 +169,15 @@ class RatingPeriodController extends Controller
         return new RatingPeriodResource($period);
     }
 
-    public function update(UpdateRatingPeriodRequest $request, RatingPeriod $period): RatingPeriodResource
+    public function update(UpdateRatingPeriodRequest $request, RatingPeriod $period): RatingPeriodResource|JsonResponse
     {
         Gate::authorize('update', $period);
+
+        if ($period->isOpen()) {
+            return response()->json([
+                'message' => 'Нельзя изменить открытый период.',
+            ], 409);
+        }
 
         $period->update($request->validated());
 
@@ -133,6 +206,12 @@ class RatingPeriodController extends Controller
             ], 422);
         }
 
+        $this->auditLogger->log(
+            'period.opened',
+            entity: $period,
+            description: "Открыт период: {$period->name}",
+        );
+
         return new RatingPeriodResource($period->fresh()->load('faculty'));
     }
 
@@ -149,6 +228,39 @@ class RatingPeriodController extends Controller
             ], 422);
         }
 
+        $this->auditLogger->log(
+            'period.closed',
+            entity: $period,
+            description: "Закрыт период: {$period->name}",
+        );
+
         return new RatingPeriodResource($period->fresh()->load('faculty'));
+    }
+
+    public function weightsSummary(Request $request, RatingPeriod $period): JsonResponse
+    {
+        // Только декан своего факультета или админ
+        $user = $request->user();
+        $allowed = $user->isAdmin()
+            || ($user->isDean() && $user->deanEmployee?->faculty_id === $period->faculty_id);
+
+        if (!$allowed) {
+            return response()->json(['message' => 'Недостаточно прав.'], 403);
+        }
+
+        $summary = app(\App\Services\Rating\WeightService::class)->getSummary($period);
+
+        return response()->json([
+            'data' => [
+                'period' => [
+                    'id' => $period->id,
+                    'name' => $period->name,
+                    'academic_year' => $period->academic_year,
+                    'semester' => $period->semester,
+                    'status' => $period->status,
+                ],
+                'curricula' => $summary,
+            ],
+        ]);
     }
 }
