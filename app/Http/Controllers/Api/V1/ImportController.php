@@ -114,10 +114,11 @@ class ImportController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:csv,xlsx,xls,txt', 'max:10240'],
+            'file' => ['required', 'file', 'extensions:csv,xlsx,xls,txt', 'max:10240'],
         ], [
             'file.required' => 'Файл обязателен.',
-            'file.mimes' => 'Допустимые форматы: CSV, XLSX, XLS.',
+            'file.extensions' => 'Допустимые расширения: CSV, XLSX, XLS, TXT.',
+            'file.file' => 'Загруженный объект не является файлом.',
             'file.max' => 'Максимальный размер файла — 10 МБ.',
         ]);
 

@@ -137,7 +137,6 @@ class ReportController extends Controller
             ')
             ->paginate($perPage);
 
-        // Нумерация на лету: rank = offset + idx + 1
         $offset = ($rows->currentPage() - 1) * $rows->perPage();
 
         if ($exportMode) {
@@ -158,16 +157,23 @@ class ReportController extends Controller
             $rows = $paginator->getCollection();
         }
 
-        $items = $rows->values()->map(function ($r, $idx) use ($offset) {
+        $items = collect($paginator->items())->values()->map(function ($r, $idx) use ($offset) {
             return [
                 'rank' => $offset + $idx + 1,
-                // ...
+                'student_id' => (int) $r->student_id,
+                'record_book_number' => $r->record_book_number,
+                'full_name' => trim("{$r->last_name} {$r->first_name} {$r->middle_name}"),
+                'group_id' => (int) $r->group_id,
+                'group_name' => $r->group_name,
+                'cumulative_value' => round((float) $r->cumulative_value, 2),
+                'disciplines_count' => (int) $r->disciplines_count,
             ];
         })->all();
 
         return response()->json([
             'data' => [
-                // ...
+                'period' => $period,
+                'items' => $items,
                 'pagination' => [
                     'current_page' => $currentPage,
                     'per_page' => $perPage,
