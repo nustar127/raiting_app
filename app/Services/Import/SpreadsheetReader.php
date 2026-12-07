@@ -40,32 +40,42 @@ class SpreadsheetReader
             throw new RuntimeException('Не удалось открыть файл.');
         }
 
-        // Убираем BOM
         $firstLine = fgets($handle);
-        if ($firstLine !== false) {
-            $firstLine = preg_replace('/^\xEF\xBB\xBF/', '', $firstLine);
-            rewind($handle);
-            $headers = str_getcsv($firstLine, ';');
-            // Убираем BOM из первого заголовка ещё раз, если есть
-            $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
-        } else {
+        if ($firstLine === false) {
             fclose($handle);
             return [];
         }
 
-        // Пропускаем заголовок
-        fgetcsv($handle, 0, ';');
+        // Убираем BOM
+        $firstLine = preg_replace('/^\xEF\xBB\xBF/', '', $firstLine);
+
+        // Определяем разделитель: если ; меньше 1, но , >= 1 → используем ,
+        $separator = ';';
+        if (substr_count($firstLine, ';') < 1 && substr_count($firstLine, ',') >= 1) {
+            $separator = ',';
+        }
+
+        rewind($handle);
+
+        $headers = str_getcsv($firstLine, $separator);
+        $headers = array_map(
+            fn($h) => trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $h)),
+            $headers
+        );
+
+        fgetcsv($handle, 0, $separator); // пропускаем заголовок
 
         $rows = [];
         $rowNum = 1;
-        while (($line = fgetcsv($handle, 0, ';')) !== false) {
+        while (($line = fgetcsv($handle, 0, $separator)) !== false) {
             $rowNum++;
-            if (count($line) === 1 && trim($line[0]) === '') {
-                continue; // пропускаем пустые строки
+            // Пропускаем полностью пустые строки
+            if (count($line) === 1 && trim((string) $line[0]) === '') {
+                continue;
             }
             $row = ['_row' => $rowNum];
             foreach ($headers as $i => $h) {
-                $row[trim($h)] = isset($line[$i]) ? trim($line[$i]) : null;
+                $row[$h] = isset($line[$i]) ? trim((string) $line[$i]) : null;
             }
             $rows[] = $row;
         }

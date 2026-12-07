@@ -9,6 +9,7 @@ use App\Services\Import\UserImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\Audit\AuditLogger;
 
 class ImportController extends Controller
 {
@@ -16,6 +17,7 @@ class ImportController extends Controller
         private readonly UserImportService $userImportService,
         private readonly GradeImportService $gradeImportService,
         private readonly ImportTemplateService $templateService,
+        private readonly AuditLogger $auditLogger,
     ) {}
 
     /**
@@ -39,6 +41,7 @@ class ImportController extends Controller
             'file.required' => 'Файл обязателен.',
             'file.mimes' => 'Допустимые форматы: CSV, XLSX, XLS.',
             'file.max' => 'Максимальный размер файла — 10 МБ.',
+            'file.uploaded' => 'Не удалось загрузить файл. Возможно, он слишком большой.',
             'module_id.required' => 'Модуль обязателен.',
             'work_type_id.required' => 'Вид работы обязателен.',
             'period_id.required' => 'Период обязателен.',
@@ -51,19 +54,53 @@ class ImportController extends Controller
         }
 
         $file = $request->file('file');
+        $dryRun = $request->boolean('dry_run');
+        $filePath = $file->getRealPath();
+        $originalName = $file->getClientOriginalName();
 
-        $result = $this->gradeImportService->import(
-            filePath: $file->getRealPath(),
-            originalName: $file->getClientOriginalName(),
-            teacherId: $teacher->id,        // ← Teacher ID, а не User ID
-            initiatorId: $user->id,         // ← User ID для лога
-            moduleId: (int) $request->input('module_id'),
-            workTypeId: (int) $request->input('work_type_id'),
-            periodId: (int) $request->input('period_id'),
-            dateAssigned: $request->input('date_assigned'),
-        );
+        try {
+            if ($dryRun) {
+                $result = $this->gradeImportService->preview(
+                    filePath: $filePath,
+                    originalName: $originalName,
+                    teacherId: $teacher->id,
+                    moduleId: (int) $request->input('module_id'),
+                    workTypeId: (int) $request->input('work_type_id'),
+                    periodId: (int) $request->input('period_id'),
+                    dateAssigned: $request->input('date_assigned'),
+                );
 
-        return response()->json($result->toArray());
+                return response()->json($result);
+            }
+
+            $result = $this->gradeImportService->import(
+                filePath: $filePath,
+                originalName: $originalName,
+                teacherId: $teacher->id,
+                initiatorId: $user->id,
+                moduleId: (int) $request->input('module_id'),
+                workTypeId: (int) $request->input('work_type_id'),
+                periodId: (int) $request->input('period_id'),
+                dateAssigned: $request->input('date_assigned'),
+            );
+
+            $this->auditLogger->log(
+                'import.grades',
+                description: "Импорт оценок: {$file->getClientOriginalName()} (saved: {$result->saved}, failed: {$result->failed})",
+            );
+
+            return response()->json([
+                'saved' => $result->saved,
+                'failed' => $result->failed,
+                'status' => $result->status(),
+                'errors' => $result->errors,
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'message' => 'Ошибка импорта.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
     }
 
     /**
@@ -77,10 +114,11 @@ class ImportController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:csv,xlsx,xls,txt', 'max:10240'],
+            'file' => ['required', 'file', 'extensions:csv,xlsx,xls,txt', 'max:10240'],
         ], [
             'file.required' => 'Файл обязателен.',
-            'file.mimes' => 'Допустимые форматы: CSV, XLSX, XLS.',
+            'file.extensions' => 'Допустимые расширения: CSV, XLSX, XLS, TXT.',
+            'file.file' => 'Загруженный объект не является файлом.',
             'file.max' => 'Максимальный размер файла — 10 МБ.',
         ]);
 
@@ -91,6 +129,11 @@ class ImportController extends Controller
             filePath: $path,
             originalName: $file->getClientOriginalName(),
             initiatorId: $request->user()->id,
+        );
+
+        $this->auditLogger->log(
+            'import.users',
+            description: "Импорт пользователей: {$file->getClientOriginalName()} (saved: {$result->saved}, failed: {$result->failed})",
         );
 
         return response()->json($result->toArray());

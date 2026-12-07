@@ -54,15 +54,18 @@ it('админ создаёт период', function () {
     $admin = makeUserWithRoleRP('admin');
     $faculty = makeFacultyRP();
 
-    $response = $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'sanctum')
         ->postJson('/api/v1/periods', [
             'faculty_id' => $faculty->id,
-            'name' => 'Осенний семестр 2025/2026',
+            'name' => 'Другой',
             'academic_year' => 2025,
-            'semester' => 1,
-            'start_date' => '2025-09-01',
-            'end_date' => '2025-12-31',
-        ]);
+            'semester' => 2,
+            'start_date' => '2025-10-01',
+            'end_date' => '2026-01-15',
+            'courses' => [2],
+        ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'period_overlap');
 
     $response->assertCreated()
         ->assertJsonPath('data.status', 'closed')

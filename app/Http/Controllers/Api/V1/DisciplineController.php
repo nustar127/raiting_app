@@ -20,6 +20,10 @@ class DisciplineController extends Controller
 
         $query = Discipline::query()->with('department');
 
+        if ($facultyScope = $request->attributes->get('faculty_scope')) {
+            $query->whereHas('department', fn($q) => $q->where('faculty_id', $facultyScope));
+        }
+
         if ($departmentId = $request->query('department_id')) {
             $query->where('department_id', $departmentId);
         }

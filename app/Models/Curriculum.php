@@ -34,4 +34,9 @@ class Curriculum extends Model
     {
         return $this->hasMany(Module::class);
     }
+
+    public function teacherAssignments(): HasMany
+    {
+        return $this->hasMany(TeacherAssignment::class);
+    }
 }

@@ -71,7 +71,18 @@ class WorkTypeController extends Controller
     {
         Gate::authorize('delete', $workType);
 
-        // TODO(3.9/5): проверить использование в weight_coefficients и grades
+        if ($workType->weightCoefficients()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить вид работы: он используется в весовых коэффициентах.',
+            ], 409);
+        }
+
+        if ($workType->grades()->exists()) {
+            return response()->json([
+                'message' => 'Невозможно удалить вид работы: по нему уже выставлены оценки.',
+            ], 409);
+        }
+
         $workType->delete();
 
         return response()->json(null, 204);

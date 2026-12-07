@@ -19,6 +19,7 @@ class RatingPeriod extends Model
         'start_date',
         'end_date',
         'status',
+        'courses',
     ];
 
     protected $casts = [
@@ -26,6 +27,7 @@ class RatingPeriod extends Model
         'end_date' => 'date',
         'academic_year' => 'integer',
         'semester' => 'integer',
+        'courses' => 'array',
     ];
 
     public function faculty(): BelongsTo

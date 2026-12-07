@@ -43,6 +43,7 @@ class GradeResource extends JsonResource
                     "{$this->teacher->user->last_name} {$this->teacher->user->first_name} {$this->teacher->user->middle_name}"
                 ),
             ]),
+            'comments_count' => $this->whenCounted('comments'),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
